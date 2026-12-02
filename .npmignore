@@ -1,0 +1,23 @@
+# Development files — not included in npm package
+src/
+test/
+mock/
+dataset-viewer/
+hypaware/
+duckdb-wasm/
+datasets/
+hf-hub/
+.github/
+.svelte-kit/
+vitest.config.ts
+vite.config.ts
+svelte.config.js
+.editorconfig
+.eslintignore
+.prettierrc
+.nvmrc
+CHANGELOG.md
+CONTRIBUTING.md
+COMPONENTS.md
+ARCHITECTURE.md
+SECURITY.md

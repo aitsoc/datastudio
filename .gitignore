@@ -1,0 +1,17 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+.svelte-kit/
+
+# OS
+.DS_Store
+*.log
+
+# Reference repositories (not part of this package)
+dataset-viewer/
+datasets/
+duckdb-wasm/
+hf-hub/
+hypaware/

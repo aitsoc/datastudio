@@ -85,14 +85,15 @@ export class ViewerClient {
     return `${this.endpoint}${path}?${u}`
   }
 
-  private async request<T>(url: string): Promise<T> {
+  private async request<T>(url: string, signal?: AbortSignal): Promise<T> {
     let attempt = 0
     for (;;) {
       let retryAfter: number | undefined
       try {
+        signal?.throwIfAborted()
         const headers: Record<string, string> = { ...this.opts.headers }
         if (this.opts.token) headers.Authorization = `Bearer ${this.opts.token}`
-        const res = await this.f(url, { headers })
+        const res = await this.f(url, { headers, signal })
         if (res.ok) return (await res.json()) as T
         let body: unknown
         try { body = await res.json() } catch { /* ignore non-JSON error bodies */ }
@@ -104,6 +105,8 @@ export class ViewerClient {
         retryAfter = retryAfterMs(res)
         throw new ViewerError(res.status, msg, body)
       } catch (e) {
+        // AbortError is never retried — the caller deliberately cancelled
+        if (e instanceof DOMException && e.name === 'AbortError') throw e
         if (e instanceof ViewerError) {
           const retriable = e.status >= 500 || e.status === 429
           if (!retriable || attempt >= this.retries) throw e
@@ -122,12 +125,12 @@ export class ViewerClient {
     }
   }
 
-  private get<T>(path: string, params: Params, { memo = false }: { memo?: boolean } = {}): Promise<T> {
+  private get<T>(path: string, params: Params, { memo = false, signal }: { memo?: boolean; signal?: AbortSignal } = {}): Promise<T> {
     const url = this.url(path, params)
     const store = memo ? this.memo : this.inflight
     const hit = store.get(url)
-    if (hit) return hit as Promise<T>
-    const p = this.request<T>(url).finally(() => { if (!memo) this.inflight.delete(url) })
+    if (hit) return signal ? ViewerClient.race(hit as Promise<T>, signal) : hit as Promise<T>
+    const p = this.request<T>(url, signal).finally(() => { if (!memo) this.inflight.delete(url) })
     if (memo) {
       p.catch(() => this.memo.delete(url))
       store.set(url, p)
@@ -247,11 +250,12 @@ export class ViewerClient {
    * `/first-rows` for page 0 hits precomputed CDN caches. Page size is fixed at {@link PAGE_SIZE}.
    */
   rows(args: { dataset: string; config: string; split: string; page: number; query: Query; signal?: AbortSignal }): Promise<RowsResponse> {
-    const { dataset, config, split, page, query } = args
+    const { dataset, config, split, page, query, signal } = args
     const offset = page * PAGE_SIZE
     const base = { dataset, config, split }
+    const opts = { signal }
     if (query.search) {
-      return this.get('/search', { ...base, query: query.search, offset, length: PAGE_SIZE })
+      return this.get('/search', { ...base, query: query.search, offset, length: PAGE_SIZE }, opts)
     }
     if (query.where || query.sort) {
       return this.get('/filter', {
@@ -260,10 +264,10 @@ export class ViewerClient {
         orderby: query.sort ? orderByClause(query.sort.column, query.sort.direction) : undefined,
         offset,
         length: PAGE_SIZE,
-      })
+      }, opts)
     }
-    if (page === 0) return this.get('/first-rows', base)
-    return this.get('/rows', { ...base, offset, length: PAGE_SIZE })
+    if (page === 0) return this.get('/first-rows', base, opts)
+    return this.get('/rows', { ...base, offset, length: PAGE_SIZE }, opts)
   }
 }
 

@@ -63,16 +63,9 @@
   const labels = $derived({ ...DEFAULT_LABELS, ...labelOverrides })
   const heightCss = $derived(typeof height === 'number' ? `${height}px` : height)
 
-  let _client = $state<ViewerClient | null>(null)
-  let _clientKey = ''
-  $effect(() => {
-    const key = `${endpoint}|${token ?? ''}`
-    if (key !== _clientKey) {
-      _clientKey = key
-      _client = new ViewerClient({ endpoint, token })
-    }
-  })
-  const client = $derived(_client!)
+  // Svelte 5 $derived only recomputes when reactive dependencies (endpoint, token) actually change.
+  // This is exactly the right primitive — stable across unrelated re-renders, refreshed on prop change.
+  const client = $derived(new ViewerClient({ endpoint, token }))
 
   const studio = createStudioState({
     onStateChange: s => onStateChange?.(s),
@@ -221,11 +214,19 @@
   })
 
   // ── search (300ms debounce) + filter ────────────────────────────────────────
-  // searchText and whereText are writable $derived: they track query state from the store,
-  // but can be overwritten locally (typing ahead before debounce fires).
-  let searchText = $derived(query.search)
-  let whereText = $derived(query.where)
+  // searchText / whereText are local display buffers: they mirror the committed query
+  // but allow the user to type ahead before the debounce / Enter fires.
+  // They must be $state (not $derived) because we write to them from event handlers.
+  // We sync them back from the store on external changes (URL popstate, controlled mode).
+  // eslint-disable-next-line svelte/prefer-writable-derived
+  let searchText = $state(untrack(() => query.search))
+  // eslint-disable-next-line svelte/prefer-writable-derived
+  let whereText = $state(untrack(() => query.where))
   let colFilters = $state<Record<string, ColumnFilter>>({})
+
+  // Keep the display buffers in sync when the store changes externally.
+  $effect(() => { searchText = query.search })
+  $effect(() => { whereText = query.where })
 
   let searchTimer: ReturnType<typeof setTimeout> | undefined
   function onSearchInput(v: string): void {

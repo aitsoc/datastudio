@@ -19,7 +19,8 @@
 
   const data = $derived(toBars(stat, feature))
   const hasBars = $derived(!!data && data.bars.length > 0)
-  const max = $derived(hasBars ? Math.max(1, ...data!.bars.map(b => b.count)) : 1)
+  // Use reduce instead of spread to avoid stack overflow on very large bar counts
+  const max = $derived(hasBars ? data!.bars.reduce((m, b) => b.count > m ? b.count : m, 1) : 1)
   const W = 100
   const H = 28
   // Guard: only divide when there are bars to avoid NaN/Infinity
